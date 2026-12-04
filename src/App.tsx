@@ -107,10 +107,60 @@ function GlassCard({ children, className = "" }: { children: React.ReactNode; cl
 
 const profileOptions: { key: Role; label: string; description: string; icon: typeof UserRound; tone: string }[] = [
   { key: "candidat", label: "Candidat", description: "Déposer et suivre votre candidature", icon: UserRound, tone: "blue" },
-  { key: "chef-projet", label: "Chef de projet", description: "Piloter les projets de recherche", icon: BriefcaseBusiness, tone: "violet" },
   { key: "chef-these", label: "Chef de thèse", description: "Suivre les doctorants et les sujets", icon: GraduationCap, tone: "amber" },
-  { key: "directeur", label: "Directeur", description: "Valider les dossiers et superviser le cycle", icon: Building2, tone: "green" },
+  { key: "chef-projet", label: "Chef de structure", description: "Piloter les structures et commissions", icon: BriefcaseBusiness, tone: "violet" },
+  { key: "directeur", label: "Directeur de l'université", description: "Valider les dossiers et superviser le cycle", icon: Building2, tone: "green" },
 ];
+
+type GoogleAccountPreset = {
+  name: string;
+  email: string;
+  subtitle: string;
+  initials: string;
+  color: string;
+};
+
+const googleAccountsByRole: Record<Role, GoogleAccountPreset[]> = {
+  candidat: [
+    { name: "Candidat Doctorat", email: "candidat.doctorat@usmba.ac.ma", subtitle: "Compte étudiant / doctorant · USMBA", initials: "CD", color: "#3b82f6" },
+    { name: "Candidat #001", email: "candidat001@usmba.ac.ma", subtitle: "Dossier doctoral · CNE-20481", initials: "C1", color: "#6366f1" },
+  ],
+  "chef-these": [
+    { name: "Pr. Chef de Thèse", email: "chef.these@usmba.ac.ma", subtitle: "Enseignant-chercheur · Encadrant habilité", initials: "CT", color: "#d97706" },
+    { name: "Pr. Encadrant Référent", email: "encadrant.these@usmba.ac.ma", subtitle: "Laboratoire LSI · USMBA Fès", initials: "ER", color: "#ea580c" },
+  ],
+  "chef-projet": [
+    { name: "Pr. Chef de Structure", email: "chef.structure@usmba.ac.ma", subtitle: "Responsable structure de recherche · CEDoc", initials: "CS", color: "#7c3aed" },
+    { name: "Pr. Présidence Commission", email: "commission.cedoc@usmba.ac.ma", subtitle: "Commission d'évaluation · USMBA", initials: "PC", color: "#9333ea" },
+  ],
+  directeur: [
+    { name: "Directeur de l'Université", email: "directeur.universite@usmba.ac.ma", subtitle: "Direction · Pôle Doctoral USMBA", initials: "DU", color: "#059669" },
+    { name: "Direction CEDoc USMBA", email: "direction.cedoc@usmba.ac.ma", subtitle: "Validation administrative finale", initials: "DC", color: "#10b981" },
+  ],
+};
+
+function GoogleLogo({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+      />
+    </svg>
+  );
+}
 
 const registrationSubjects = [
   "Intelligence artificielle et apprentissage automatique",
@@ -130,7 +180,12 @@ const registrationSubjects = [
   "Agriculture intelligente et ressources hydriques",
 ];
 
-function Login({ onLogin }: { onLogin: (email: string, role: Role) => void }) {
+type LoginMeta = {
+  provider: "google" | "credentials";
+  name?: string;
+};
+
+function Login({ onLogin }: { onLogin: (email: string, role: Role, meta?: LoginMeta) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("candidat");
@@ -139,18 +194,65 @@ function Login({ onLogin }: { onLogin: (email: string, role: Role) => void }) {
   const [registrationStep, setRegistrationStep] = useState(1);
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
   const [subjectQuery, setSubjectQuery] = useState("");
+
+  // Google OAuth / SSO modal states
+  const [googleModalOpen, setGoogleModalOpen] = useState(false);
+  const [customGoogleMode, setCustomGoogleMode] = useState(false);
+  const [customGoogleEmail, setCustomGoogleEmail] = useState("");
+  const [googleError, setGoogleError] = useState("");
+  const [googleAuthenticating, setGoogleAuthenticating] = useState<string | null>(null);
+
   const domain = email.split("@")[1]?.toLowerCase() ?? "";
   const isInstitutional = domain === "usmba.ac.ma";
-  const validEmail = /^[^\s@]+@usmba\.ac\.ma$/i.test(email);
+  const validEmail = /^[^\s@]+@usmba\.ac\.ma$/i.test(email.trim());
   const validPassword = password.length >= 6;
   const filteredSubjects = registrationSubjects.filter((subject) => subject.toLowerCase().includes(subjectQuery.toLowerCase()));
   const selectedProfile = profileOptions.find((profile) => profile.key === role) ?? profileOptions[0];
   const SelectedProfileIcon = selectedProfile.icon;
+  const roleGoogleAccounts = googleAccountsByRole[role];
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
-    if (validEmail && validPassword) onLogin(email, role);
+    if (validEmail && validPassword) {
+      onLogin(email.trim().toLowerCase(), role, { provider: "credentials" });
+    }
+  };
+
+  const openGoogleChooser = () => {
+    setGoogleError("");
+    setCustomGoogleMode(false);
+    setCustomGoogleEmail("");
+    setGoogleAuthenticating(null);
+    setGoogleModalOpen(true);
+  };
+
+  const authenticateGoogleAccount = (targetEmail: string, displayName?: string) => {
+    const cleanEmail = targetEmail.trim().toLowerCase();
+    const isBasicEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
+    if (!isBasicEmail) {
+      setGoogleError("Veuillez saisir une adresse e-mail Google valide.");
+      return;
+    }
+    if (!/^[^\s@]+@usmba\.ac\.ma$/i.test(cleanEmail)) {
+      setGoogleError(
+        `Accès refusé : le compte « ${cleanEmail} » est externe. Seuls les comptes Google institutionnels se terminant par @usmba.ac.ma sont autorisés.`
+      );
+      return;
+    }
+
+    setGoogleError("");
+    setGoogleAuthenticating(cleanEmail);
+    window.setTimeout(() => {
+      setGoogleModalOpen(false);
+      setGoogleAuthenticating(null);
+      onLogin(cleanEmail, role, { provider: "google", name: displayName });
+    }, 280);
+  };
+
+  const handleCustomGoogleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    authenticateGoogleAccount(customGoogleEmail);
   };
 
   return (
@@ -200,20 +302,185 @@ function Login({ onLogin }: { onLogin: (email: string, role: Role) => void }) {
               {registrationStep === 2 && <div className="registration-panel"><div className="subject-selection-heading"><div><strong>Choisissez vos sujets d’intérêt</strong><p>Sélectionnez au moins un sujet, jusqu’à 3 préférences.</p></div><Badge tone="blue">{selectedSubjects.length}/3</Badge></div><div className="search-input registration-search"><Search size={16} /><input value={subjectQuery} onChange={(e) => setSubjectQuery(e.target.value)} placeholder="Rechercher un sujet…" /></div><div className="subject-choice-list">{filteredSubjects.map((subject) => <label className={`subject-choice ${selectedSubjects.includes(subject) ? "selected" : ""}`} key={subject}><input type="checkbox" checked={selectedSubjects.includes(subject)} onChange={() => setSelectedSubjects((current) => current.includes(subject) ? current.filter((item) => item !== subject) : current.length < 3 ? [...current, subject] : current)} /><span>{subject}</span>{selectedSubjects.includes(subject) && <Check size={16} />}</label>)}{filteredSubjects.length === 0 && <p className="empty-choice">Aucun sujet ne correspond à votre recherche.</p>}</div></div>}
               {registrationStep === 3 && <div className="registration-panel document-list"><strong>Pièces de votre dossier</strong><p>Ajoutez les documents demandés pour accélérer l’étude de votre candidature.</p>{["CV détaillé", "Diplôme ou attestation de réussite", "Projet de recherche (PDF)"].map((document) => <label key={document}><span><FileCheck2 size={17} />{document}</span><input type="file" /></label>)}</div>}
               {registrationStep === 4 && <div className="registration-panel confirmation-panel"><div className="success-icon"><CheckCircle2 size={30} /></div><h3>Votre dossier est prêt</h3><p>Vérifiez vos informations et envoyez votre candidature. Vous pourrez suivre chaque validation depuis votre espace.</p><div className="summary-row"><span>Profil</span><strong>{selectedProfile.label}</strong></div><div className="summary-row"><span>Sujets sélectionnés</span><strong>{selectedSubjects.length}</strong></div></div>}
-              <div className="registration-actions"><button className="button button-secondary" disabled={registrationStep === 1} onClick={() => setRegistrationStep((step) => step - 1)}>Retour</button><button className="button button-primary" disabled={registrationStep === 2 && selectedSubjects.length === 0} onClick={() => registrationStep === 4 ? onLogin(email || "candidat@usmba.ac.ma", role) : setRegistrationStep((step) => step + 1)}>{registrationStep === 4 ? "Envoyer ma candidature" : "Continuer"} <ArrowRight size={16} /></button></div>
+              <div className="registration-actions"><button className="button button-secondary" disabled={registrationStep === 1} onClick={() => setRegistrationStep((step) => step - 1)}>Retour</button><button className="button button-primary" disabled={registrationStep === 2 && selectedSubjects.length === 0} onClick={() => registrationStep === 4 ? onLogin(email || "candidat@usmba.ac.ma", role, { provider: "credentials" }) : setRegistrationStep((step) => step + 1)}>{registrationStep === 4 ? "Envoyer ma candidature" : "Continuer"} <ArrowRight size={16} /></button></div>
             </div>
-          ) : <form onSubmit={submit} className="stack">
-            <label>Email universitaire<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="prenom.nom@usmba.ac.ma" /></label>
-            {email && <div className={`inline-hint ${isInstitutional ? "success" : "warning"}`}>{isInstitutional ? <><Check size={15} /> Domaine USMBA détecté · SSO Google disponible</> : <><AlertCircle size={15} /> Compte externe · vérification manuelle requise</>}</div>}
-            <label>Mot de passe<input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="6 caractères minimum" /></label>
-            {submitted && !validEmail && <p className="form-error">Utilisez votre adresse institutionnelle au format prenom.nom@usmba.ac.ma.</p>}
-            {submitted && !validPassword && <p className="form-error">Le mot de passe doit contenir au moins 6 caractères.</p>}
-            <button className="button button-primary button-wide" type="submit">Accéder à mon espace {selectedProfile.label} <ArrowRight size={17} /></button>
-          </form>}
-          {!registration && <button className="demo-link" onClick={() => onLogin("demo.candidat@usmba.ac.ma", role)}>Demo</button>}
-          <p className="auth-footnote"><ShieldCheck size={14} /> Vos données sont traitées dans un espace sécurisé.</p>
+          ) : (
+            <>
+              <form onSubmit={submit} className="stack">
+                <label>Email universitaire<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="prenom.nom@usmba.ac.ma" /></label>
+                {email && (
+                  <div className={`inline-hint ${isInstitutional ? "success" : "warning"}`}>
+                    {isInstitutional ? (
+                      <><Check size={15} /> Domaine USMBA détecté · SSO Google disponible</>
+                    ) : (
+                      <><AlertCircle size={15} /> Compte externe bloqué · Adresse @usmba.ac.ma requise</>
+                    )}
+                  </div>
+                )}
+                <label>Mot de passe<input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="6 caractères minimum" /></label>
+                {submitted && !validEmail && <p className="form-error">Utilisez votre adresse institutionnelle au format prenom.nom@usmba.ac.ma.</p>}
+                {submitted && !validPassword && <p className="form-error">Le mot de passe doit contenir au moins 6 caractères.</p>}
+                <button className="button button-primary button-wide" type="submit">Accéder à mon espace {selectedProfile.label} <ArrowRight size={17} /></button>
+              </form>
+
+              <div className="oauth-divider">
+                <span>ou</span>
+              </div>
+
+              <button
+                type="button"
+                className="google-sso-btn"
+                onClick={openGoogleChooser}
+              >
+                <GoogleLogo size={18} />
+                <span>Continuer avec Google</span>
+              </button>
+            </>
+          )}
+          <p className="auth-footnote"><ShieldCheck size={14} /> Authentification institutionnelle @usmba.ac.ma sécurisée.</p>
         </motion.div>
       </div>
+
+      {/* Google OAuth / SSO Account Chooser Modal */}
+      {googleModalOpen && (
+        <div
+          className="modal-backdrop google-oauth-backdrop"
+          onClick={() => !googleAuthenticating && setGoogleModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Connexion avec Google"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="google-oauth-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="google-oauth-topbar">
+              <div className="google-oauth-brand">
+                <GoogleLogo size={18} />
+                <span>Connexion avec Google</span>
+              </div>
+              <button
+                type="button"
+                className="google-oauth-close"
+                onClick={() => !googleAuthenticating && setGoogleModalOpen(false)}
+                aria-label="Fermer"
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            <div className="google-oauth-body">
+              <div className="google-oauth-app-header">
+                <img src="/logo.jpg" alt="USMBA" className="google-oauth-app-logo" />
+                <div>
+                  <h3>Choisir un compte Google</h3>
+                  <p>
+                    Pour continuer vers <strong>GCD+ · Espace {selectedProfile.label}</strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="google-oauth-domain-pill">
+                <ShieldCheck size={14} />
+                <span>Domaine autorisé : <strong>@usmba.ac.ma</strong> uniquement</span>
+              </div>
+
+              {googleError && (
+                <div className="google-oauth-error" role="alert">
+                  <AlertCircle size={16} />
+                  <span>{googleError}</span>
+                </div>
+              )}
+
+              {!customGoogleMode ? (
+                <div className="google-account-list">
+                  {roleGoogleAccounts.map((acc) => {
+                    const isLoading = googleAuthenticating === acc.email;
+                    return (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        className={`google-account-row ${isLoading ? "loading" : ""}`}
+                        disabled={Boolean(googleAuthenticating)}
+                        onClick={() => authenticateGoogleAccount(acc.email, acc.name)}
+                      >
+                        <div className="google-account-avatar" style={{ background: acc.color }}>
+                          {acc.initials}
+                        </div>
+                        <div className="google-account-info">
+                          <strong>{acc.name}</strong>
+                          <span>{acc.email}</span>
+                          <small>{isLoading ? "Authentification Google OAuth en cours…" : acc.subtitle}</small>
+                        </div>
+                        <ArrowRight size={15} className="google-account-arrow" />
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    className="google-account-row google-other-account"
+                    disabled={Boolean(googleAuthenticating)}
+                    onClick={() => {
+                      setGoogleError("");
+                      setCustomGoogleMode(true);
+                    }}
+                  >
+                    <div className="google-account-avatar other">
+                      <UserRound size={16} />
+                    </div>
+                    <div className="google-account-info">
+                      <strong>Utiliser un autre compte</strong>
+                      <span>Saisir une autre adresse @usmba.ac.ma</span>
+                    </div>
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleCustomGoogleSubmit} className="google-custom-form">
+                  <label>
+                    Adresse e-mail Google institutionnelle
+                    <input
+                      type="email"
+                      autoFocus
+                      value={customGoogleEmail}
+                      onChange={(e) => {
+                        setCustomGoogleEmail(e.target.value);
+                        if (googleError) setGoogleError("");
+                      }}
+                      placeholder="prenom.nom@usmba.ac.ma"
+                    />
+                  </label>
+                  <div className="google-custom-actions">
+                    <button
+                      type="button"
+                      className="google-btn-text"
+                      onClick={() => {
+                        setCustomGoogleMode(false);
+                        setGoogleError("");
+                      }}
+                    >
+                      Retour aux comptes
+                    </button>
+                    <button
+                      type="submit"
+                      className="google-btn-confirm"
+                      disabled={Boolean(googleAuthenticating)}
+                    >
+                      {googleAuthenticating ? "Vérification…" : "Continuer"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <p className="google-oauth-disclaimer">
+                En continuant, votre profil <strong>{selectedProfile.label}</strong> et votre identité Google institutionnelle sont enregistrés localement pour ouvrir votre espace dédié.
+              </p>
+            </div>
+          </motion.div>
+        </div>
+      )}
     </main>
   );
 }
@@ -1135,16 +1402,73 @@ function ReregistrationView() {
   return <div className="page"><div className="page-heading"><div><p className="eyebrow">PARCOURS DOCTORAL · ANNÉE 3</p><h1>Réinscription</h1><p className="subheading">Un workflow hybride, guidé de la saisie jusqu’au bureau d’ordre.</p></div><Badge tone="green"><CheckCircle2 size={14} /> Dossier ouvert</Badge></div><div className="rereg-layout"><GlassCard className="workflow-card"><div className="workflow-progress">{steps.map((label, index) => <div className={`workflow-step ${index + 1 <= step ? "active" : ""}`} key={label}><span>{index + 1 < step ? <Check size={14} /> : index + 1}</span><div><strong>{label}</strong><small>{index + 1 < step ? "Terminé" : index + 1 === step ? "En cours" : "À venir"}</small></div></div>)}</div><div className="workflow-content">{done ? <div className="success-panel"><div className="success-icon"><QrCode size={38} /></div><p className="eyebrow">RÉCÉPISSÉ NUMÉRIQUE</p><h2>Votre dossier est prêt.</h2><p>Présentez ce QR code au bureau d’ordre pour synchroniser la réception physique.</p><div className="qr-placeholder"><QrCode size={106} /></div><strong>GCD-2026-00482</strong><button className="button button-primary button-wide"><Download size={16} /> Télécharger le récépissé</button></div> : <><div className="workflow-title"><div><h2>{steps[step - 1]}</h2><p>{workflowDescription}</p></div><span className="completion">{Math.round((step / steps.length) * 100)}%</span></div>{step === 1 && <div className="form-grid"><label>Avancement de la thèse<textarea defaultValue="Les travaux portent sur l’analyse des données collectées au sein du laboratoire."></textarea></label><label>Publications / communications<textarea placeholder="Ajoutez vos productions de l’année…"></textarea></label><label>Prochain objectif<input placeholder="Ex. Soumission de l’article et expérimentation finale" /></label><label>Demande de dérogation<select><option>Aucune dérogation</option><option>Dérogation année supplémentaire</option></select></label></div>}{step === 2 && <div className="review-callout"><CheckCircle2 size={22} /><div><strong>Rapport prêt pour signature</strong><p>Une notification sera envoyée à Pr. Encadrant Référent. Vous pourrez suivre son avis depuis votre espace.</p></div><Badge tone="amber">En attente</Badge></div>}{step === 3 && <div className="physical-checklist">{["Rapport signé par l’encadrant", "Copie CIN / carte étudiant", "Attestation de couverture médicale"].map((item) => <label key={item}><input type="checkbox" defaultChecked /> <span>{item}</span><Check size={16} /></label>)}</div>}{step === 4 && <div className="review-callout green"><QrCode size={25} /><div><strong>Tout est prêt pour le récépissé</strong><p>Le QR code contiendra la référence, la date et l’empreinte de votre dossier.</p></div></div>}<div className="modal-actions"><button className="button button-secondary" disabled={step === 1} onClick={() => setStep(step - 1)}>Retour</button><button className="button button-primary" onClick={() => step === 4 ? setDone(true) : setStep(step + 1)}>{step === 4 ? "Générer le récépissé" : "Enregistrer et continuer"} <ArrowRight size={16} /></button></div></>}</div></GlassCard><GlassCard className="rereg-side"><div className="side-icon"><ShieldCheck size={20} /></div><h3>Éligibilité automatisée</h3><p>Votre progression est calculée à partir des activités déclarées et des validations reçues.</p><div className="eligibility"><div><span>Crédits de formation</span><strong>18 / 20</strong></div><div className="progress-line"><span style={{ width: "90%" }} /></div><div><span>Pièces justificatives</span><strong>4 / 4</strong></div><div className="progress-line green"><span style={{ width: "100%" }} /></div></div><div className="next-deadline"><Clock3 size={16} /><span>Date limite de dépôt<strong>15 novembre 2026</strong></span></div></GlassCard></div></div>;
 }
 
+type StoredAuthSession = {
+  email: string;
+  name: string;
+  role: Role;
+  provider: "google" | "credentials";
+  authenticatedAt: string;
+};
+
+const VALID_ROLES: Role[] = ["candidat", "chef-projet", "chef-these", "directeur"];
+
+function readStoredAuthSession(): StoredAuthSession | null {
+  try {
+    const raw = localStorage.getItem("gcd_auth_session");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredAuthSession>;
+    if (
+      typeof parsed?.email === "string" &&
+      /^[^\s@]+@usmba\.ac\.ma$/i.test(parsed.email) &&
+      typeof parsed?.role === "string" &&
+      VALID_ROLES.includes(parsed.role as Role)
+    ) {
+      return {
+        email: parsed.email,
+        name: typeof parsed.name === "string" && parsed.name.trim() ? parsed.name : "Utilisateur",
+        role: parsed.role as Role,
+        provider: parsed.provider === "google" ? "google" : "credentials",
+        authenticatedAt: typeof parsed.authenticatedAt === "string" ? parsed.authenticatedAt : new Date().toISOString(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function buildApplicationDataFromCandidate(existing: Candidate, fallbackEmail: string): ApplicationData {
+  return {
+    fullName: existing.fullName,
+    email: existing.email || fallbackEmail,
+    cne: existing.cne,
+    cin: existing.cin || "CD876543",
+    phone: existing.phone || "+212 6 00 00 00 00",
+    address: existing.address || "Fès, Maroc",
+    bacDiploma: existing.bacDiploma || "Baccalauréat Sciences Mathématiques B",
+    bacYear: existing.bacYear || "2020",
+    bacUniversity: existing.bacUniversity || "Lycée d'Excellence, Fès",
+    licenceDiploma: existing.licenceDiploma || "Licence Fondamentale en Informatique",
+    licenceYear: existing.licenceYear || "2023",
+    licenceUniversity: existing.licenceUniversity || "Faculté des Sciences Dhar El Mahraz",
+    masterDiploma: existing.masterDiploma || "Master Recherche Systèmes Intelligents",
+    masterYear: existing.masterYear || "2025",
+    masterUniversity: existing.masterUniversity || "Faculté des Sciences Dhar El Mahraz",
+    selectedSubjects: existing.selectedSubjects || (existing.subject ? [existing.subject] : []),
+    university: existing.university || "Faculté des Sciences Dhar El Mahraz",
+    files: existing.files || {},
+  };
+}
+
 export default function App() {
-  const [auth, setAuth] = useState(false);
+  const initialSession = useMemo(() => readStoredAuthSession(), []);
+
+  const [auth, setAuth] = useState<boolean>(() => Boolean(initialSession));
   const [view, setView] = useState<View>("dashboard");
-  const [role, setRole] = useState<Role>("directeur");
-  const [demoMode, setDemoMode] = useState(false);
-  const [userName, setUserName] = useState("Utilisateur");
-  const [userEmail, setUserEmail] = useState("");
+  const [role, setRole] = useState<Role>(() => initialSession?.role ?? "candidat");
+  const [userName, setUserName] = useState<string>(() => initialSession?.name ?? "Utilisateur");
+  const [userEmail, setUserEmail] = useState<string>(() => initialSession?.email ?? "");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [applicationOpen, setApplicationOpen] = useState(false);
-  const [applicationData, setApplicationData] = useState<ApplicationData>();
 
   // Shared synchronized candidates state (with localStorage persistence and legacy migration)
   const [candidates, setCandidates] = useState<Candidate[]>(() => {
@@ -1168,6 +1492,13 @@ export default function App() {
     } catch {
       return seedCandidates;
     }
+  });
+
+  const [applicationOpen, setApplicationOpen] = useState(false);
+  const [applicationData, setApplicationData] = useState<ApplicationData | undefined>(() => {
+    if (!initialSession || initialSession.role !== "candidat") return undefined;
+    const existing = candidates.find((c) => c.email?.toLowerCase() === initialSession.email.toLowerCase());
+    return existing ? buildApplicationDataFromCandidate(existing, initialSession.email) : undefined;
   });
 
   // Save candidates to localStorage whenever updated
@@ -1368,47 +1699,64 @@ export default function App() {
   if (!auth) {
     return (
       <Login
-        onLogin={(email, selectedRole) => {
-          const isDemo = email.startsWith("demo.");
-          setRole(selectedRole);
-          setDemoMode(isDemo);
-          setUserEmail(email);
-          const computedName = isDemo
-            ? (selectedRole === "candidat" ? "Candidat Exemple" : `Responsable ${roleLabels[selectedRole]}`)
-            : email
-                .split("@")[0]
-                .split(/[._-]/)
-                .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-                .join(" ");
-          setUserName(computedName);
+        onLogin={(email, selectedRole, meta) => {
+          const cleanEmail = email.trim().toLowerCase();
+          if (!/^[^\s@]+@usmba\.ac\.ma$/i.test(cleanEmail)) {
+            return;
+          }
 
-          // Restore demo candidate data if applicable
-          if (selectedRole === "candidat") {
-            const existing = candidates.find(
-              (c) => c.email?.toLowerCase() === email.toLowerCase() || (isDemo && (c.fullName === "Candidat Exemple" || c.fullName === "Candidat #001"))
+          const computedName =
+            meta?.name?.trim() ||
+            cleanEmail
+              .split("@")[0]
+              .split(/[._-]/)
+              .filter(Boolean)
+              .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+              .join(" ") ||
+            "Utilisateur USMBA";
+
+          const authenticatedAt = new Date().toISOString();
+          const provider = meta?.provider ?? "credentials";
+
+          try {
+            localStorage.setItem(
+              "gcd_auth_session",
+              JSON.stringify({
+                email: cleanEmail,
+                name: computedName,
+                role: selectedRole,
+                provider,
+                authenticatedAt,
+              })
             );
-            if (existing) {
-              setApplicationData({
-                fullName: existing.fullName,
-                email: existing.email || email,
-                cne: existing.cne,
-                cin: existing.cin || "CD876543",
-                phone: existing.phone || "+212 6 00 00 00 00",
-                address: existing.address || "Fès, Maroc",
-                bacDiploma: existing.bacDiploma || "Baccalauréat Sciences Mathématiques B",
-                bacYear: existing.bacYear || "2020",
-                bacUniversity: existing.bacUniversity || "Lycée d'Excellence, Fès",
-                licenceDiploma: existing.licenceDiploma || "Licence Fondamentale en Informatique",
-                licenceYear: existing.licenceYear || "2023",
-                licenceUniversity: existing.licenceUniversity || "Faculté des Sciences Dhar El Mahraz",
-                masterDiploma: existing.masterDiploma || "Master Recherche Systèmes Intelligents",
-                masterYear: existing.masterYear || "2025",
-                masterUniversity: existing.masterUniversity || "Faculté des Sciences Dhar El Mahraz",
-                selectedSubjects: existing.selectedSubjects || (existing.subject ? [existing.subject] : []),
-                university: existing.university || "Faculté des Sciences Dhar El Mahraz",
-                files: existing.files || {},
-              });
+            if (provider === "google") {
+              localStorage.setItem(
+                "gcd_google_identity",
+                JSON.stringify({
+                  email: cleanEmail,
+                  name: computedName,
+                  domain: "usmba.ac.ma",
+                  role: selectedRole,
+                  authenticatedAt,
+                })
+              );
+            } else {
+              localStorage.removeItem("gcd_google_identity");
             }
+          } catch {
+            // Ignore localStorage quota errors
+          }
+
+          setRole(selectedRole);
+          setUserEmail(cleanEmail);
+          setUserName(computedName);
+          setView("dashboard");
+
+          if (selectedRole === "candidat") {
+            const existing = candidates.find((c) => c.email?.toLowerCase() === cleanEmail);
+            setApplicationData(existing ? buildApplicationDataFromCandidate(existing, cleanEmail) : undefined);
+          } else {
+            setApplicationData(undefined);
           }
           setAuth(true);
         }}
@@ -1429,8 +1777,15 @@ export default function App() {
         userName={userName}
         onClose={() => setSidebarOpen(false)}
         onLogout={() => {
+          try {
+            localStorage.removeItem("gcd_auth_session");
+            localStorage.removeItem("gcd_google_identity");
+          } catch {
+            // Ignore
+          }
           setAuth(false);
-          setDemoMode(false);
+          setUserEmail("");
+          setUserName("Utilisateur");
           setApplicationData(undefined);
           setView("dashboard");
         }}
@@ -1463,13 +1818,8 @@ export default function App() {
         <Header
           role={role}
           userName={userName}
-          canSwitchRole={demoMode}
-          onRoleChange={(nextRole) => {
-            if (demoMode) {
-              setRole(nextRole);
-              setView("dashboard");
-            }
-          }}
+          canSwitchRole={false}
+          onRoleChange={() => {}}
           notifications={notifications}
           onMarkNotificationsRead={() =>
             setNotifications((items) => items.map((item) => ({ ...item, read: true })))
